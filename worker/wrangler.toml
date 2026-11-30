@@ -1,0 +1,28 @@
+name = "katamichigo-watch"
+main = "src/index.js"
+compatibility_date = "2026-09-20"
+workers_dev = false          # 外部に公開するURLは作らない（定期実行だけ使う）
+
+# 起動の間隔（cronはUTC。日本時間＝UTC+9）。監視期間外はコード側で何もしないで終わる
+#   日本時間 5:30〜21:29 は5分ごと … 店舗の営業時間（一番広くて7:00〜20:00）の前後1.5時間
+#   日本時間 22:00〜5:00 は1時間ごと … 記録を取ったところ、21:00〜7:15に掲載・削除が一度も無かった
+# GitHub Actions の無料枠（月2,000分、1回1分で計算）に収まるよう、1日200回に抑えている
+[triggers]
+crons = [
+  "30-55/5 20 * * *",        # 日本時間 5:30〜5:55
+  "*/5 0-11,21-23 * * *",    # 日本時間 6:00〜20:55
+  "0-25/5 12 * * *",         # 日本時間 21:00〜21:25
+  "0 13-20 * * *",           # 日本時間 22:00〜5:00（1時間ごと）
+]
+# 止めるときは crons = [] にして npx wrangler deploy
+
+[observability]
+enabled = true
+
+[vars]
+REPO = "your-name/katamichigo-watch"   # ← 自分のリポジトリに書き換える
+WATCH_FROM = "20270101"      # 監視する期間（日本時間）。この期間だけGitHubを起動する（例）
+WATCH_TO = "20270110"
+WORKFLOW = "watch.yml"
+# WANT_FROM / WANT_TO / LABEL / STATE_DIR は指定しない
+# （GitHub側の既定値＝watch.py の TRIPS の日付、本番の seen.json を使う）

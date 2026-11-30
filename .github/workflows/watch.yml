@@ -1,0 +1,69 @@
+name: 片道GO監視
+
+# GitHubのスケジュール実行(cron)は登録が数時間〜反映されず当てにならないため使わない。
+# 15分ごとの起動は Cloudflare Workers の Cron Trigger から workflow_dispatch で行う
+# （worker/src/index.js）。
+on:
+  workflow_dispatch:
+    inputs:
+      want_from:
+        description: '対象の出発日 開始（YYYY-MM-DD、空なら watch.py の TRIPS の日付）。指定するとすべての条件の日付を置き換え'
+        required: false
+      want_to:
+        description: '対象の出発日 終了（YYYY-MM-DD、空なら本番の値）'
+        required: false
+      label:
+        description: '通知タイトルに付ける目印（動作確認用。例: [テスト]）'
+        required: false
+      state_dir:
+        description: '通知済み記録の置き場所（動作確認用。例: test_state）'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: katamichigo-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 片道GOをチェックして新着があれば通知
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          WANT_FROM: ${{ inputs.want_from }}
+          WANT_TO: ${{ inputs.want_to }}
+          LABEL_PREFIX: ${{ inputs.label }}
+          KATAMICHI_DIR: ${{ inputs.state_dir }}
+          HEARTBEAT: '1'   # 1日1回「稼働中」を通知する
+        run: python watch.py
+
+      - name: 通知済みの記録(seen.json)と掲載履歴(history.json)を書き戻す
+        run: |
+          # test_state/ の下は動作確認のときしか存在しない。存在しないファイルを
+          # git add に渡すと失敗して本番の記録まで保存されなくなるため、有るものだけ追加する。
+          # （git status は新規作成された未追跡のファイルも変化として拾う）
+          files=""
+          for f in seen.json history.json test_state/seen.json test_state/history.json; do
+            if [ -f "$f" ] && [ -n "$(git status --porcelain -- "$f")" ]; then
+              files="$files $f"
+            fi
+          done
+          if [ -z "$files" ]; then
+            echo "変化なし"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- $files
+          git commit -m "記録を更新 ($(date -u '+%Y-%m-%d %H:%MZ'))"
+          git pull --rebase --autostash
+          git push

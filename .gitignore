@@ -1,0 +1,6 @@
+watch.log
+watch_test.log
+seen_test.json
+ntfy_topic.txt
+__pycache__/
+desktop_listen.log
